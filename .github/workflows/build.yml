@@ -1,0 +1,44 @@
+name: Build Nuage Muse
+
+on:
+  push:
+    branches: [muse-event-logger]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          swift --version
+
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project Nuage.xcodeproj -scheme Nuage
+
+      - name: Build Release (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Nuage.xcodeproj -scheme Nuage -configuration Release \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 200
+
+      - name: Report minimum macOS version
+        run: |
+          APP=build/Build/Products/Release/Nuage.app
+          echo "LSMinimumSystemVersion: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          vtool -show-build "$APP/Contents/MacOS/Nuage" | grep -E "minos|sdk" || true
+
+      - name: Zip app
+        run: cd build/Build/Products/Release && ditto -c -k --keepParent Nuage.app "$GITHUB_WORKSPACE/Nuage.app.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nuage-app
+          path: Nuage.app.zip
+          retention-days: 30
