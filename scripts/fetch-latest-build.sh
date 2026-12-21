@@ -16,6 +16,10 @@ if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
 fi
 echo "Using CI run https://github.com/$REPO/actions/runs/$RUN_ID"
 
+if pgrep -f "$BUILD_DIR/Nuage.app/Contents/MacOS/" >/dev/null; then
+    echo "Quit the Nuage copy running from $BUILD_DIR first, then run this again." >&2
+    exit 1
+fi
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 gh run download "$RUN_ID" -R "$REPO" -n Nuage-app -D "$BUILD_DIR"
