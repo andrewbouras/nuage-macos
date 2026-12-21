@@ -239,7 +239,7 @@ struct PlayerView: View {
         ForEach(entries, id: \.offset) { idx, track in
             HStack {
                 Artwork(url: track.artworkURL ?? track.user.avatarURL, onPlay: {
-                    player.resume(from: idx)
+                    player.skip(to: idx)
                 })
                 .frame(width: 60, height: 60)
                 VStack(alignment: .leading) {

@@ -627,6 +627,14 @@ final class StreamPlayer {
         advanceToNextTrack()
     }
 
+    /// Jumps to the track at position `idx` of `orderedQueue`, e.g. when it's selected in the queue.
+    func skip(to idx: Int) {
+        if let track = currentStream, idx != currentStreamIndex {
+            logTrackEvent("track_skipped_next", track, extra: ["trigger": "queue_selection"])
+        }
+        resume(from: idx)
+    }
+
     /// Called when the current track played to its end.
     private func trackDidFinish() {
         if let track = currentStream {
