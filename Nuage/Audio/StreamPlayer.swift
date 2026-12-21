@@ -44,6 +44,7 @@ final class StreamPlayer {
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var timeControlStatusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var heartbeatTask: Task<Void, Never>?
 
     @ObservationIgnored private(set) var player: AVPlayer
 
@@ -149,6 +150,11 @@ final class StreamPlayer {
                 progress = clampedProgress
             }
 
+            // Clamping sets `progress` again, only the outer seek from a valid position is logged
+            if let track = currentStream, duration <= 0 || (0...duration).contains(oldValue) {
+                logTrackEvent("seek", track, position: progress, extra: ["from_s": oldValue, "to_s": progress])
+            }
+
             let time = CMTime(seconds: progress, preferredTimescale: 600)
             if let sonosSession = sonosSession {
                 sonosSession.seek(to: progress)
@@ -204,6 +210,7 @@ final class StreamPlayer {
         }
 
         addRemoteCommandTargets()
+        startHeartbeat()
     }
 
     isolated deinit {
@@ -308,7 +315,7 @@ final class StreamPlayer {
             setVolumeWithoutForwarding(volume)
             updateNowPlayingInfo()
         case .trackDidFinish:
-            advanceForward()
+            trackDidFinish()
         case .didDisconnect:
             endSonosSession()
         }
@@ -506,6 +513,9 @@ final class StreamPlayer {
             currentStreamIndex = idx
 
             if isCurrentStream && sonosSession.currentTrackID == newStream.id {
+                if !isPlaying {
+                    logTrackEvent("track_resumed", newStream)
+                }
                 isPlaying = true
                 sonosSession.play()
             }
@@ -513,6 +523,7 @@ final class StreamPlayer {
                 // Continue where the track was left off, e.g. after switching from this Mac
                 let position = isCurrentStream ? progress : 0
                 setProgressWithoutSeeking(position)
+                logTrackEvent("track_started", newStream, position: position)
                 load(newStream, on: sonosSession, at: position)
             }
             return
@@ -520,6 +531,9 @@ final class StreamPlayer {
 
         if currentStream == newStream && player.currentItem != nil {
             currentStreamIndex = idx
+            if !isPlaying {
+                logTrackEvent("track_resumed", newStream)
+            }
             player.play()
             return
         }
@@ -529,6 +543,7 @@ final class StreamPlayer {
         currentStreamIndex = idx
         player.replaceCurrentItem(with: nil)
         setProgressWithoutSeeking(position)
+        logTrackEvent("track_started", newStream, position: position)
 
         // Cancel the loading of a previously requested track,
         // so that a slow response can't override a newer selection.
@@ -560,13 +575,20 @@ final class StreamPlayer {
         didPlayToEndTask = Task { [weak self] in
             let notifications = NotificationCenter.default.notifications(named: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             for await _ in notifications {
-                self?.advanceForward()
+                self?.trackDidFinish()
                 return
             }
         }
     }
 
     func pause() {
+        if isPlaying, let track = currentStream {
+            logTrackEvent("track_paused", track)
+        }
+        pausePlayback()
+    }
+
+    private func pausePlayback() {
         if let sonosSession = sonosSession {
             // The speakers might not have started yet
             streamTask?.cancel()
@@ -586,7 +608,11 @@ final class StreamPlayer {
             return
         }
 
-        pause()
+        if let current = currentStream, current != tracks[idx] {
+            logTrackEvent("track_skipped_next", current, extra: ["trigger": "new_selection"])
+        }
+
+        pausePlayback()
         queue = tracks
         queueOrder = order(forQueueOfCount: tracks.count, startingWith: idx)
         currentStreamIndex = nil
@@ -595,6 +621,21 @@ final class StreamPlayer {
     }
 
     func advanceForward() {
+        if let track = currentStream {
+            logTrackEvent("track_skipped_next", track, extra: ["trigger": "next"])
+        }
+        advanceToNextTrack()
+    }
+
+    /// Called when the current track played to its end.
+    private func trackDidFinish() {
+        if let track = currentStream {
+            logTrackEvent("track_completed", track)
+        }
+        advanceToNextTrack()
+    }
+
+    private func advanceToNextTrack() {
         guard let idx = currentStreamIndex else { return }
 
         if queueOrder.count > idx + 1 {
@@ -612,6 +653,10 @@ final class StreamPlayer {
         guard let idx = currentStreamIndex else { return }
 
         let elapsed = sonosSession == nil ? player.currentTime().seconds : progress
+        if let track = currentStream {
+            let action = (idx > 0 && elapsed < 15) ? "previous_track" : "restart"
+            logTrackEvent("track_skipped_previous", track, position: elapsed, extra: ["action": action])
+        }
         if idx > 0 && elapsed < 15 {
             resume(from: idx - 1)
         }
@@ -629,7 +674,7 @@ final class StreamPlayer {
     }
 
     func reset() {
-        pause()
+        pausePlayback()
         sonosSession?.stop()
         streamTask?.cancel()
         didPlayToEndTask?.cancel()
@@ -809,6 +854,41 @@ final class StreamPlayer {
 
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             center.nowPlayingInfo = info
+        }
+    }
+
+    // MARK: - Muse Event Log
+
+    /// The playback position of the current track in seconds.
+    var currentPosition: TimeInterval {
+        let seconds = sonosSession == nil ? player.currentTime().seconds : progress
+        return seconds.isFinite ? seconds : progress
+    }
+
+    private func logTrackEvent(_ event: String, _ track: Track, position: TimeInterval? = nil, extra: [String: Any?] = [:]) {
+        var fields = EventLogger.fields(for: track)
+        fields["position_s"] = position ?? currentPosition
+        fields["queue_index"] = currentStreamIndex
+        fields["queue_length"] = queue.count
+        fields["shuffle"] = shuffleQueue
+        fields["repeat"] = repeatQueue
+        fields["output"] = sonosSession == nil ? "mac" : "sonos"
+        fields.merge(extra) { _, new in new }
+        EventLogger.shared.log(event, fields)
+    }
+
+    private func startHeartbeat() {
+        heartbeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard let self = self else { return }
+                if self.isPlaying, let track = self.currentStream {
+                    EventLogger.shared.log("heartbeat", [
+                        "track_id": track.id,
+                        "position_s": self.currentPosition
+                    ])
+                }
+            }
         }
     }
 

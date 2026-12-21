@@ -111,6 +111,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		4936E4FA30A8662B000D0988 /* NuageUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = NuageUITests; sourceTree = "<group>"; };
 		494C4DBC30A6439D0048660A /* Sonos */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Sonos; sourceTree = "<group>"; };
+		4D05E1A0300000000000A001 /* Logging */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Logging; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -204,6 +205,7 @@
 				49A99D792A7454EE001B8BCB /* Navigation.swift */,
 				4969F410257CFB100048E29B /* Views */,
 				4969F40D257CFB100048E29B /* Audio */,
+				4D05E1A0300000000000A001 /* Logging */,
 				4969F40B257CFB100048E29B /* Helpers.swift */,
 				49AA00012AAA00012AAA0001 /* Keychain.swift */,
 				4969F400257CFB100048E29B /* Preview.swift */,
@@ -312,6 +314,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				494C4DBC30A6439D0048660A /* Sonos */,
+				4D05E1A0300000000000A001 /* Logging */,
 			);
 			name = Nuage;
 			packageProductDependencies = (

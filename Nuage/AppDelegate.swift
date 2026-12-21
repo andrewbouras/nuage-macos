@@ -16,6 +16,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static let recentTracksCount = 5
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        EventLogger.shared.log("app_launch", ["app_version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String])
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        var fields: [String: Any?] = [:]
+        if let player, let track = player.currentStream {
+            fields = EventLogger.fields(for: track)
+            fields["position_s"] = player.currentPosition
+            fields["was_playing"] = player.isPlaying
+        }
+        EventLogger.shared.logAndWait("app_quit", fields)
+    }
+
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard let player else { return nil }
 

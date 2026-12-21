@@ -163,6 +163,7 @@ final class Library {
         let request: APIRequest = shouldUnlike ? .unlike(track) : .like(track)
 
         perform(request, description: "like track") { [weak self] in
+            EventLogger.shared.log(shouldUnlike ? "unlike" : "like", EventLogger.fields(for: track))
             guard let self = self else { return }
             if shouldUnlike {
                 self.likes.removeAll { $0 == track }
@@ -189,8 +190,12 @@ final class Library {
     }
 
     func toggleRepost(_ track: Track) {
-        let request: APIRequest = isReposted(track) ? .unrepost(track) : .repost(track)
-        perform(request, description: "repost track") { [weak self] in self?.reloadPosts() }
+        let shouldUnrepost = isReposted(track)
+        let request: APIRequest = shouldUnrepost ? .unrepost(track) : .repost(track)
+        perform(request, description: "repost track") { [weak self] in
+            EventLogger.shared.log(shouldUnrepost ? "unrepost" : "repost", EventLogger.fields(for: track))
+            self?.reloadPosts()
+        }
     }
 
     func toggleRepost(_ playlist: UserPlaylist) {

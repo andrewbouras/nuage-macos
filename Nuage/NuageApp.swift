@@ -290,6 +290,14 @@ struct NuageApp: App {
                 player.volume -= 0.05
             }
             .keyboardShortcut(.downArrow, modifiers: [.command])
+
+            Divider()
+
+            Button("Reveal Event Log in Finder") {
+                let directory = EventLogger.shared.directory
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                NSWorkspace.shared.activateFileViewerSelecting([directory])
+            }
         }
     }
     
